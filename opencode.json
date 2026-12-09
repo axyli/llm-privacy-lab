@@ -11,8 +11,67 @@
       "models": {
         "lab-echo": {
           "name": "Lab Echo (эхо-upstream, эмуляция модели)"
+        },
+        "openai": {
+          "name": "Pollinations openai (бесплатный реальный upstream)"
         }
       }
     }
-  }
+  },
+  "agents": {
+    "lite": {
+      "mode": "primary",
+      "description": "Лёгкий агент для стенда: без инструментов (вписывается в лимит 16K бесплатного API)",
+      "system": "Ты — ассистент. Отвечай кратко и по делу, по-русски.",
+      "request": {
+        "body": {
+          "tools": []
+        }
+      }
+    }
+  },
+  "tools": {
+    "automation_create": false,
+    "automation_delete": false,
+    "automation_list": false,
+    "automation_pause": false,
+    "automation_resume": false,
+    "classify": false,
+    "edit": false,
+    "execute": false,
+    "generate_image": false,
+    "generate_video": false,
+    "glob": false,
+    "grep": false,
+    "list": false,
+    "opencode_list_mcp_events": false,
+    "opencode_list_mcp_resources": false,
+    "opencode_models": false,
+    "opencode_read_mcp_resource": false,
+    "opencode_session_interrupt": false,
+    "opencode_session_move": false,
+    "opencode_session_rename": false,
+    "opencode_worktree_create": false,
+    "opencode_worktree_list": false,
+    "patch": false,
+    "question": false,
+    "read": false,
+    "search": false,
+    "shell": false,
+    "skill": false,
+    "subagent": false,
+    "task": false,
+    "todoread": false,
+    "todowrite": false,
+    "webfetch": false,
+    "websearch": false,
+    "write": false
+  },
+  "permissions": [
+    {
+      "action": "tool",
+      "resource": "*",
+      "effect": "deny"
+    }
+  ]
 }

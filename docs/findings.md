@@ -41,12 +41,39 @@
 
 Сущности «КТ» в Privyx нет: цены, суммы, наименования контрагентов не покрыты дефолтными детекторами. Механизм есть (`detectors.regex.terms`, `merge_terms`, `term_variants`) — наполнение наше. Тест не проводился.
 
-## 4. Ограничения окружения
+## 4. Ограничения окружения (доступность апстримов, проверено 09.12.2026)
 
-- **OpenRouter недоступен с этой машины**: Cloudflare стабильно отвечает 403 «Access denied by security policy» (корень, `/api/v1/models`, POST с валидным ключом). Ключ валиден — блокирует сеть/регион.
+| Апстрим | Результат запроса | Вывод |
+|---|---|---|
+| `openrouter.ai` (GET/POST, валидный ключ) | **403** Cloudflare «Access denied by security policy» | Блокирует сеть/регион |
+| `api.deepseek.com` | **401** | Нужен ключ, бесплатного доступа без ключа нет |
+| `api.groq.com`, `api.cerebras.ai`, `generativelanguage.googleapis.com` | **403** | Блокировка по региону/IP |
+| `api.mistral.ai` | **401** | Доступен, но нужен ключ |
+| `models.opencode.ai`, `api.llmgateway.io`, `api.novita.ai`, `api.commandcode.ai` | 200 на `/models`, но **401 на chat** | Каталог открыт, вызовы — только с ключом |
+| `text.pollinations.ai` | **200 + SSE, без ключа** | ✅ единственный рабочий бесплатный апстрим |
+
+- **Модели OpenCode (`opencode/*-free`) через прокси не работают.** Запрос напрямую от бинарника OpenCode — `200`, а **дословное воспроизведение того же запроса** (те же заголовки `Authorization`/`x-opencode-*`, то же тело, тот же URL `opencode.ai/inference/openai/v1`, HTTP/2) через curl/httpx/прокси — стабильно `429 FreeUsageLimitError`. Блокировка идёт **выше HTTP-слоя** (TLS/HTTP2-отпечаток клиента): официальный клиент OpenCode проходит, любой прокси — нет. Значит, `privyx run opencode` на бесплатных моделях OpenCode не рассчитан.
 - **100milionseek.top** — удалён из конфигов (признан ужасно ограниченным). Использовался только для первичного прогона, до эхо-теста.
-- **Бесплатные модели OpenRouter** (дашборд 09.12.2026, 26 моделей `:free`): `nvidia/nemotron-3.5-lightning:free`, `google/gemma-4-31b-it:free`, `meta/muse-ember-1.1:openrouter/free` и др. DeepSeek R1/Qwen free уже нет.
 - Локальные модели (Ollama и т.п.) не рассматриваются — ноутбук не тянет.
+
+### Реальный бесплатный апстрим: Pollinations ✅
+
+`https://text.pollinations.ai` — OpenAI-совместимый, keyless, SSE. Модель у анонимного tier одна: `openai-fast` (алиас `openai` → `gpt-6-luna-classic`).
+
+**Лимиты бесплатного tier:**
+
+- **16 000 символов** на запрос (сообщения + инструменты) → `413 PAYLOAD_TOO_LARGE`.
+- **1 ответ в 45 секунд** на IP → `402 FREE_LIMIT`.
+
+**Ловушка с инструментами OpenCode:** запрос агента = системный промпт 9 587 символов + определения 12 инструментов 14 185 байт ≈ **24 КБ** → всегда 413. Отключение инструментов через `tools: {…: false}` в `opencode.json`:
+
+- убирает определения инструментов **и** секцию `# Code Mode` из системного промпта (7 869 → 831 символ);
+- но «всплывают» ещё 17 инструментов OpenCode/Code Mode (`automation_*`, `opencode_*`, `classify`, `generate_image`, `generate_video`) — их тоже надо выключить;
+- итог: запрос **1 233 байта, 0 инструментов** → `200`.
+
+Отключение инструментов через `agents.<name>.request.body.tools = []` действует **только на вспомогательные запросы** (саммаризация сессии), но **не на основной запрос агента** — там OpenCode всегда подставляет доступные инструменты. Рабочая комбинация: `tools: {…: false}` (глобально) + `permissions: [{action: tool, resource: '*', effect: deny}]` + короткий `system` у агента.
+
+**Результат сквозного теста (09.12.2026):** OpenCode → Privyx → Pollinations → OpenCode, `proxy.request 200`, `session.restore`, `restored: 3`; апстрим получил `DB_PASSWORD=<PRIVYX_SECRET_C7072BBA98A201C9>, телефон <PRIVYX_PHONE_RU_6AEE876C72BB86F5>, email <PRIVYX_EMAIL_…>` и в ответе назвал эти токены; клиент получил `hunter2, +7 999 123-45-67, ivan.petrov@acme-corp.ru`.
 
 ## 5. Секреты (сценарий C) — не проведён
 
@@ -57,3 +84,5 @@
 - **09.12.2026** — собрана лаборатория; проведён сквозной тест ПДн (п.1, п.2); зафиксированы пробелы детекторов; OpenRouter-сценарий заблокирован 403.
 - **09.12.2026 (позже)** — демо воспроизводимо через OpenCode: `opencode.json` с провайдером `privyx`, SSE-поддержка в echo-сервере (OpenCode запрашивает стриминг — без SSE были retry «stream ended without finish_reason»), прогон `opencode run` с восстановлением 6 сущностей.
 - **09.12.2026 (ещё позже)** — провенанс: Privyx = `privyx` 0.3.4, MIT, `github.com/ohp1x/privyx` (Alpha). Прочитаны исходники `detectors/`. Все пробелы сценария A закрыты конфигом без форка: `FULLNAME`, `PHONE_RU`, `PASSPORT_RU`, `SNILS` + `enable: [PASSPORT]` + русский `context`. Сквозной тест: `entity_counts` 8 типов, `restored: 6`, upstream видит только плейсхолдеры.
+- **09.12.2026 (вечер)** — сценарий E прогнан: 10 маскирований `{EMAIL:4, FULLNAME:2, PHONE:2, PHONE_RU:3, URL_CREDENTIAL:1}`; границы: «Пётр Сидоров» (2 слова) не ловится, `app_user` в connection string не маскируется, суммы/схема БД не маскируются. Разобраны внутренности Privyx: `detectors/_base.py`+`_pattern.py`+`_catalog.py`, `vaults/{_memory,_sqlite,_redis}.py`, `streaming/sse.py`+`recognizer.py`, `app/_plugins.py` (плагины `plugins.paths`/`plugins.modules` → `setup(app)` → `app.registry(Detector).add(cls)`), `config/defaults.py` (профиль `opencode`), `proxy/_pipeline.py` (`path_mapping: origin|prefix`).
+- **09.12.2026 (ночь)** — найден и проверен **реальный бесплатный апстрим**: `text.pollinations.ai` (keyless, SSE). Подтверждены лимиты 16K/45с и «всплывающие» инструменты OpenCode; сквозной прогон через OpenCode с реальной моделью успешен (`restored: 3`). Доказано, что бесплатные модели самого OpenCode через прокси недоступны (429 при дословном воспроизведении запроса) — барьер на уровне отпечатка клиента.
