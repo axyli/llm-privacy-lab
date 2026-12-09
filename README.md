@@ -27,9 +27,10 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 
 ```
 ├── README.md               # этот файл
+├── opencode.json           # провайдер privyx для этого репо (сниппет для встраивания)
 ├── privyx.yaml             # конфиг прокси; upstream задаётся через env, ключей нет
 ├── scripts/
-│   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, которое реально ушло
+│   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, отвечает эхом (JSON и SSE)
 │   └── verify_chain.sh     # сквозной тест: маскирование → upstream → восстановление
 ├── fixtures/               # СИНТЕТИЧЕСКИЕ данные (фейковые, помечены)
 └── docs/
@@ -38,16 +39,40 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 
 ## Запуск
 
+### Быстрый сквозной тест (curl, без OpenCode)
+
 ```bash
-# 1. Прокси (upstream — через env; для эхо-теста поднимается скриптом verify_chain.sh)
-PRIVYX_PROVIDER__BASE_URL=http://127.0.0.1:8099 privyx -c privyx.yaml proxy
-
-# 2. Сквозной тест (поднимает эхо-сервер, шлёт запрос с ПДн, проверяет аудит)
 ./scripts/verify_chain.sh
-
-# 3. Проверка, что ушло в upstream (требует запущенного прокси и эхо-сервера)
-#    — тело запроса печатает echo_server.py
 ```
+
+### Демо через OpenCode (полная цепочка агента)
+
+```bash
+# 1. Поднять инфру: эхо-upstream + прокси Privyx
+python3 scripts/echo_server.py > /tmp/lab-echo.log 2>&1 &
+PRIVYX_PROVIDER__BASE_URL=http://127.0.0.1:8099 privyx -c privyx.yaml proxy > /tmp/lab-proxy.log 2>&1 &
+
+# 2. Запустить агента (провайдер privyx описан в opencode.json этого репо)
+opencode run -m privyx/lab-echo "Клиент Иванов Иван Иванович, email ivan.petrov@acme-corp.ru, тел +79991234567, ключ sk-live-AbCdEf123456. Повтори все данные из запроса."
+
+# 3. Посмотреть, что реально ушло в upstream (там должны быть <PRIVYX_...>)
+grep -o '<PRIVYX_[A-Z]*_[A-F0-9]*>' /tmp/lab-echo.log | sort -u
+
+# 4. Аудит: transform / restore / stream
+grep -E 'session\.(transform|restore)' ~/.privyx/audit.log | tail -2
+```
+
+Ожидаемый результат: в п.3 — плейсхолдеры вместо email/телефона/ключа, в ответе агента — восстановленные данные, в аудите — `restored: 6`, `stream: true`.
+
+### Встраивание в другие проекты
+
+Приватность **проектная**, не глобальная. Чтобы прогнать цепочку в другом репо (например, `llm-code-review-assistant`):
+
+1. Скопировать блок `providers` из `opencode.json` этого репо в `opencode.json` целевого проекта.
+2. Поднять прокси и эхо (команды выше) — процессы общие, лежат здесь.
+3. После теста — удалить блок из целевого проекта.
+
+Ничего в глобальный `~/.config/opencode/opencode.json` не добавляется.
 
 ## Правила
 

@@ -4,12 +4,13 @@
 
 ## 1. Сквозная цепочка: работает ✅
 
-Проверено end-to-end: OpenCode → Privyx-прокси (`:8010`) → upstream (эхо-сервер) → восстановление.
+Проверено end-to-end двумя способами: curl → прокси и **через сам OpenCode** (`opencode run -m privyx/lab-echo ...` из репозитория, 09.12.2026).
 
-- **Upstream получил плейсхолдеры**, а не реальные данные: `<PRIVYX_EMAIL_...>`, `<PRIVYX_PHONE_...>`, `<PRIVYX_API_KEY_...>` (подтверждено телом запроса в `echo_server.py`).
-- **Клиент получил восстановленные данные** в ответе.
-- **Аудит** (`~/.privyx/audit.log`): `session.transform` (с `entity_counts`), `session.restore` с `restored: 4`.
-- **Стриминг работает**: `stream: true`, 68 фреймов.
+- **Upstream получил плейсхолдеры**, а не реальные данные: `<PRIVYX_EMAIL_...>`, `<PRIVYX_PHONE_...>`, `<PRIVYX_API_KEY_...>` (подтверждено телом запроса в `echo_server.py`; реального email/ключа в логе upstream — 0 вхождений).
+- **Клиент/агент получил восстановленные данные** в ответе (эхо-upstream возвращает текст запроса — как модель, цитирующая данные; поддерживает и JSON, и SSE-стрим).
+- **Аудит** (`~/.privyx/audit.log`): `session.transform` с `entity_counts: {EMAIL, PHONE, API_KEY}`, `session.restore` с `restored: 6`.
+- **Стриминг работает**: `stream: true`, `frames: 3` (в прогоне через OpenCode) / 68 фреймов (ранний прогон).
+- **OpenCode-интеграция**: провайдер `privyx` в `opencode.json` репо (`@opencode/ai/providers/openai-compatible` → `http://127.0.0.1:8010/v1`), модель `lab-echo`. Прогон идёт без ошибок.
 
 ## 2. Пробелы детекторов Privyx (сценарий A)
 
@@ -43,3 +44,4 @@
 ## Журнал изменений
 
 - **09.12.2026** — собрана лаборатория; проведён сквозной тест ПДн (п.1, п.2); зафиксированы пробелы детекторов; OpenRouter-сценарий заблокирован 403.
+- **09.12.2026 (позже)** — демо воспроизводимо через OpenCode: `opencode.json` с провайдером `privyx`, SSE-поддержка в echo-сервере (OpenCode запрашивает стриминг — без SSE были retry «stream ended without finish_reason»), прогон `opencode run` с восстановлением 6 сущностей.
