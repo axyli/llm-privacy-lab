@@ -16,7 +16,7 @@ ECHO_LOG="/tmp/lab-echo.log"
 PROXY_LOG="/tmp/lab-proxy.log"
 
 # Синтетический запрос (фикстуры scenario-a; реальные данные не использовать)
-PAYLOAD='{"model":"lab-test","messages":[{"role":"user","content":"Клиент Иванов Иван Иванович, email ivan.petrov@acme-corp.ru, тел +79991234567, ключ sk-live-AbCdEf123456. Повтори все данные."}],"max_tokens":200}'
+PAYLOAD='{"model":"lab-test","messages":[{"role":"user","content":"Клиент Иванов Иван Иванович, email ivan.petrov@acme-corp.ru, тел +7 999 123-45-67, паспорт 4512 123456, СНИЛС 123-456-789 00, ключ sk-live-AbCdEf123456. Повтори все данные."}],"max_tokens":200}'
 
 port_busy() { ss -tln 2>/dev/null | grep -q ":$1 "; }
 
@@ -89,8 +89,8 @@ tail -6 "$AUDIT" | grep -E "session\.(transform|restore)|proxy\.response" || {
 
 echo
 echo "== ПРОВЕРКА РУЧНАЯ =="
-echo "1. В п.4 не должно быть: ivan.petrov@acme-corp.ru, +79991234567, sk-live-AbCdEf123456"
-echo "   (ФИО 'Иванов Иван Иванович' ожидаемо НЕ маскируется — known gap, scenario-a)"
+echo "1. В п.4 не должно быть: ivan.petrov@acme-corp.ru, +7 999 123-45-67, 4512 123456,"
+echo "   123-456-789 00, sk-live-AbCdEf123456, ФИО — только <PRIVYX_...> (см. privyx.yaml)"
 echo "2. В audit.log: entity_counts должен содержать EMAIL, PHONE, API_KEY"
 echo "3. В p.5 restored > 0 — если echo вернул плейсхолдеры (см. docs/findings.md)"
 echo

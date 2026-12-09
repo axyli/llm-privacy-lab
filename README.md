@@ -84,6 +84,6 @@ grep -E 'session\.(transform|restore)' ~/.privyx/audit.log | tail -2
 
 | Инструмент | Роль |
 |---|---|
-| [Privyx](https://github.com/search?q=privyx) (`privyx` 0.3.4) | Прокси маскирования, `scan`, `hook`, аудит |
+| [Privyx](https://github.com/ohp1x/privyx) (`privyx` 0.3.4, MIT, Alpha) | Прокси маскирования, `scan`, `hook`, аудит |
 | OpenCode 2.4.6 | Агент-харнесс, отправитель запросов |
 | Upstream LLM | Любой OpenAI-совместимый (см. `privyx.yaml` + env) |
