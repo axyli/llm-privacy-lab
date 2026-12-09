@@ -1,0 +1,24 @@
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Editor state
+*.swp
+*.swo
+*~
+.idea/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local logs
+*.log
+
+# Vault / audit data (содержат маппинги плейсхолдеров → оригиналы)
+*.json.map
+map.json
+privyx-session/

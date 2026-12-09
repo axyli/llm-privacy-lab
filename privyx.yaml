@@ -1,0 +1,19 @@
+# Конфиг Privyx для лаборатории.
+# Ключей и боевых upstream здесь НЕТ: base_url задаётся через env
+#   PRIVYX_PROVIDER__BASE_URL=http://127.0.0.1:8099   (эхо-тест)
+#   PRIVYX_PROVIDER__BASE_URL=https://<upstream>      (боевой прогон)
+server:
+  host: 127.0.0.1
+  port: 8010
+log:
+  level: info
+  format: text
+provider:
+  type: openai
+  # base_url намеренно не задан — задавать через env (см. шапку)
+  path_mapping:
+    mode: origin
+vault:
+  type: memory          # для одиночных тестов достаточно; multi-turn — sqlite/redis
+session:
+  strategy: ephemeral   # сессия живёт один запрос: маппинги не переживают запрос
