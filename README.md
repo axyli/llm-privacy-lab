@@ -141,17 +141,18 @@ privyx -c privyx.yaml doctor            # ✓ plugins: 1 plugin(s) — detector:
 privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # кто нашёл span и замаскирован ли
 ```
 
-**Границы regex для ФИО** (почему нужен плагин):
+**Что ловит regex, а что — NER** (ветка `ner-presidio`: `FULLNAME` отключён, см. `docs/findings.md`, п.8):
 
-| Форма | Ловится? |
+| Форма | Кто ловит |
 |---|---|
-| `Иванов Иван Иванович` | ✅ `FULLNAME` (но «Клиент Иван Иванович» — over-masking) |
-| `Иванов В.П.`, `Иванов В. П.`, `Иванов ВП` | ✅ плагин `ru_initials` |
-| `Петрова-Водкина А. С.` | ✅ плагин `ru_initials` |
-| `Пётр Сидоров` (2 слова), `Иванов В.` | ❌ |
-| `Москва РФ`, `ООО Ромашка` | ❌ (специально — регулярка не отличает фамилию от аббревиатуры) |
+| `Иванов Иван Иванович` | ✅ NER `PERSON` (раньше regex `FULLNAME` — и он же давал over-masking: «Клиент Иванов Иван Иванович» уходило в upstream целиком) |
+| `Иванов В.П.`, `Иванов В. П.`, `Иванов ВП` | ✅ плагин `ru_initials` (+ NER) |
+| `Петрова-Водкина А. С.`, `И. Иванов` | ✅ плагин / NER |
+| `Пётр Сидоров` (2 слова) | ✅ NER (regex не ловил) |
+| `Москва РФ`, `ООО «Ромашка»` | ✅ NER `LOCATION`/`ORG` (regex не ловит: форма неотличима от аббревиатуры) |
+| строчные (`иванов иван иванович`), латиница (`Ivanov Ivan Ivanovich`) | ❌ не ловит ни один из трёх |
 
-Ещё один вариант — **NER**: Privyx умеет детектор `presidio` (spaCy). Для русского — `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON, LOCATION, ORGANIZATION]}`; доустановка `presidio-analyzer` + модели и результаты — в `docs/findings.md`, п.7 (ветка `ner-presidio`). NER дополняет regex, а не заменяет его: инициалы (`Иванов В.П.`) он тоже не всегда берёт.
+**NER** — детектор `presidio` (spaCy) в Privyx: `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON, LOCATION, ORGANIZATION]}`. Доустановка `presidio-analyzer` + модели, сравнение `sm`/`md`/`lg` и побочные эффекты (старт прокси ~5 с) — в `docs/findings.md`, п.7–8. NER дополняет regex: структурное (телефон, паспорт, СНИЛС, ключи) по-прежнему регулярки, а имена/адреса/организации — модель.
 
 
 ## Правила
