@@ -27,51 +27,101 @@
         "body": {
           "tools": []
         }
-      }
+      },
+      "tools": {
+        "automation_create": false,
+        "automation_delete": false,
+        "automation_list": false,
+        "automation_pause": false,
+        "automation_resume": false,
+        "classify": false,
+        "edit": false,
+        "execute": false,
+        "generate_image": false,
+        "generate_video": false,
+        "glob": false,
+        "grep": false,
+        "list": false,
+        "opencode_list_mcp_events": false,
+        "opencode_list_mcp_resources": false,
+        "opencode_models": false,
+        "opencode_read_mcp_resource": false,
+        "opencode_session_interrupt": false,
+        "opencode_session_move": false,
+        "opencode_session_rename": false,
+        "opencode_worktree_create": false,
+        "opencode_worktree_list": false,
+        "patch": false,
+        "question": false,
+        "read": false,
+        "search": false,
+        "shell": false,
+        "skill": false,
+        "subagent": false,
+        "task": false,
+        "todoread": false,
+        "todowrite": false,
+        "webfetch": false,
+        "websearch": false,
+        "write": false
+      },
+      "permissions": [
+        {
+          "action": "tool",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    },
+    "work": {
+      "mode": "primary",
+      "description": "Рабочий агент: с инструментами, для локальной работы в репозитории",
+      "model": "privyx/openai",
+      "system": "Ты — рабочий coding-агент. Отвечай по-русски. Для чтения и правки файлов и выполнения команд используй инструменты.",
+      "tools": {
+        "automation_create": false,
+        "automation_delete": false,
+        "automation_list": false,
+        "automation_pause": false,
+        "automation_resume": false,
+        "classify": false,
+        "edit": true,
+        "execute": true,
+        "generate_image": false,
+        "generate_video": false,
+        "glob": true,
+        "grep": true,
+        "list": true,
+        "opencode_list_mcp_events": false,
+        "opencode_list_mcp_resources": false,
+        "opencode_models": false,
+        "opencode_read_mcp_resource": false,
+        "opencode_session_interrupt": false,
+        "opencode_session_move": false,
+        "opencode_session_rename": false,
+        "opencode_worktree_create": false,
+        "opencode_worktree_list": false,
+        "patch": true,
+        "question": true,
+        "read": true,
+        "search": true,
+        "shell": true,
+        "skill": true,
+        "subagent": true,
+        "task": true,
+        "todoread": true,
+        "todowrite": true,
+        "webfetch": true,
+        "websearch": true,
+        "write": true
+      },
+      "permissions": [
+        {
+          "action": "tool",
+          "resource": "*",
+          "effect": "allow"
+        }
+      ]
     }
-  },
-  "tools": {
-    "automation_create": false,
-    "automation_delete": false,
-    "automation_list": false,
-    "automation_pause": false,
-    "automation_resume": false,
-    "classify": false,
-    "edit": false,
-    "execute": false,
-    "generate_image": false,
-    "generate_video": false,
-    "glob": false,
-    "grep": false,
-    "list": false,
-    "opencode_list_mcp_events": false,
-    "opencode_list_mcp_resources": false,
-    "opencode_models": false,
-    "opencode_read_mcp_resource": false,
-    "opencode_session_interrupt": false,
-    "opencode_session_move": false,
-    "opencode_session_rename": false,
-    "opencode_worktree_create": false,
-    "opencode_worktree_list": false,
-    "patch": false,
-    "question": false,
-    "read": false,
-    "search": false,
-    "shell": false,
-    "skill": false,
-    "subagent": false,
-    "task": false,
-    "todoread": false,
-    "todowrite": false,
-    "webfetch": false,
-    "websearch": false,
-    "write": false
-  },
-  "permissions": [
-    {
-      "action": "tool",
-      "resource": "*",
-      "effect": "deny"
-    }
-  ]
+  }
 }
