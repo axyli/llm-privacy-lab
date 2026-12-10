@@ -151,7 +151,7 @@ privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # к
 | `Пётр Сидоров` (2 слова), `Иванов В.` | ❌ |
 | `Москва РФ`, `ООО Ромашка` | ❌ (специально — регулярка не отличает фамилию от аббревиатуры) |
 
-Ещё один вариант — **NER**: Privyx умеет детектор `presidio` (spaCy). Для русского — `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_sm, entities: [PERSON, LOCATION, ORGANIZATION]}`, но модель и `presidio-analyzer` надо доустановить отдельно (`privyx[presidio]`) — **проверено не было**. NER дополняет regex, а не заменяет его: инициалы (`Иванов В.П.`) он тоже не всегда берёт.
+Ещё один вариант — **NER**: Privyx умеет детектор `presidio` (spaCy). Для русского — `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON, LOCATION, ORGANIZATION]}`; доустановка `presidio-analyzer` + модели и результаты — в `docs/findings.md`, п.7 (ветка `ner-presidio`). NER дополняет regex, а не заменяет его: инициалы (`Иванов В.П.`) он тоже не всегда берёт.
 
 
 ## Правила

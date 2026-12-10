@@ -23,6 +23,15 @@ plugins:
 detectors:
   # Кастомный плагин-детектор: «Иванов В.П.» / «Иванов ВП».
   ru_initials: {}
+  # NER: имена/адреса/организации, которые regex не отличает от аббревиатур.
+  # Требует доп. установки (см. docs/findings.md): presidio-analyzer + spacy
+  # + модель ru_core_news_md. Без неё Privyx упадёт на старте с ConfigError.
+  presidio:
+    type: presidio
+    language: ru
+    model: ru_core_news_md
+    entities: [PERSON, LOCATION, ORGANIZATION]
+    score_threshold: 0.5
   regex:
     # Паспорт РФ: встроенный PASSPORT выключен по умолчанию и требует
     # контекстное слово — добавляем русские формы.

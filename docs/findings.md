@@ -120,10 +120,75 @@ $ privyx -c privyx.yaml detect --transform "Клиент Иванов В.П., т
 - `detectors/_catalog.py` — национальные форматы (IBAN, UK_NHS, IN_AADHAAR, PASSPORT, …): многие выключены по умолчанию, требуют `enable` и `context`.
 - `detectors/_composite.py` — несколько детекторов под `detectors:` работают как один; пересечения отдаются policy на слияние.
 - `app/_plugins.py` + `core/_registry.py` — `plugins.paths`/`plugins.modules` → `setup(app)` → `app.add(cls)`; имя не может совпадать с встроенным (`regex`, `presidio`, `llm`).
-- `detectors/_presidio.py` — NER-детектор (spaCy), опциональная зависимость `privyx[presidio]`; **не проверялся** (установка не выполнялась). Для русского обязательно `model: ru_core_news_sm/md/lg` — пустое `model` уходит на несуществующий `ru_core_web_sm`.
+- `detectors/_presidio.py` — NER-детектор (spaCy), опциональная зависимость; установлен и проверен — см. п.7. Для русского обязательно задать `model` (пустое значение уходит на несуществующий `ru_core_web_sm`).
 - `detectors/_llm.py` — детектор через LLM: отправляет текст в модель, для контура 152-ФЗ годится только с локальной/доверенной моделью.
 
 **Дальше (план, кода нет):** отдельный пакет кастомных детекторов (СНИЛС/ИНН с контрольной суммой, карты, адреса, словарь фамилий), подключаемый как `plugins.modules: [privyx_ru]` — entry-point-автопоиска у Privyx нет, модуль надо называть явно.
+
+## 7. NER: Presidio + spaCy на русском — работает ✅ (10.12.2026)
+
+Ветка `ner-presidio`. Детектор `presidio` включён в `privyx.yaml` рядом с `regex` и плагином `ru_initials` — собираются в один `CompositeDetector`.
+
+### Установка (нюансы)
+
+Privyx стоит через `uv tool`, там **нет pip**, поэтому `python -m spacy download ...` не работает. Ставим через `uv pip install --python <env python>`:
+
+```bash
+PY=~/.local/share/uv/tools/privyx/bin/python
+uv pip install --python "$PY" 'presidio-analyzer>=2.2' 'spacy>=3.6'
+# модель — wheel с GitHub releases (версия под spacy 3.8.x):
+uv pip install --python "$PY" \
+  https://github.com/explosion/spacy-models/releases/download/ru_core_news_md-3.8.0/ru_core_news_md-3.8.0-py3-none-any.whl
+```
+
+Установлено: `spacy 3.8.21`, `presidio-analyzer 2.2.366`, `ru_core_news_md 3.8.0` (+ `pymorphy3` как зависимость модели).
+
+### Выбор модели: sm vs md vs lg
+
+| Модель | Размер wheel | Результат на наших фикстурах |
+|---|---|---|
+| `ru_core_news_sm` | 15 МБ | ❌ пропускает «Пётр Сидоров из Санкт-Петербурга»; «Клиент Иванов» входит в span (over-masking) |
+| **`ru_core_news_md`** | **42 МБ** | ✅ ловит 2-словные ФИО, span «Иванов Иван Иванович» без «Клиент» |
+| `ru_core_news_lg` | 513 МБ | избыточно для ноутбука, не ставилась |
+
+**Вывод: `ru_core_news_md`** — разумный компромисс. `sm` оставляет дыры в 2-словных ФИО, ради которых NER и включали.
+
+### Конфиг
+
+```yaml
+detectors:
+  ru_initials: {}
+  presidio:
+    type: presidio
+    language: ru
+    model: ru_core_news_md
+    entities: [PERSON, LOCATION, ORGANIZATION]
+    score_threshold: 0.5
+  regex:
+    ...
+```
+
+### Результаты `privyx detect --explain` (10.12.2026)
+
+| Текст | Что нашёл |
+|---|---|
+| `Пётр Сидоров из Санкт-Петербурга` | ✅ `PERSON` (presidio) + `LOCATION` — **2-словное ФИО теперь ловится** |
+| `Клиент Иванов Иван Иванович из Москвы, тел +7 999 123-45-67.` | `FULLNAME` (regex) + `PERSON` (presidio) на одном span, `LOCATION`, `PHONE_RU` |
+| `Иванов В.П. подписал договор с ООО «Ромашка»` | ✅ `PERSON` (ru_initials + presidio) + `ORG` |
+| `Согласовал Сидоров ВП.` | ✅ `PERSON` (ru_initials + presidio PER + presidio ORG — пересечение слилось в один span) |
+| `Сотрудник: Кузнецов А.А., тел +7 999 123-45-67` | ✅ `PERSON` + `PHONE_RU` |
+| `Москва РФ, улица Ленина 5` | `LOCATION` ×3: Москва, РФ, Ленина — адреса маскируются, но и «РФ» отдельно (шум) |
+
+### Побочные эффекты
+
+- **Старт прокси ~5 с** (был ~1 с): spaCy md + Presidio грузятся на старте, а не на первом запросе. Из-за этого `scripts/verify_chain.sh` падал на фиксированном `sleep 3` → заменён на ожидание порта (до 30 с).
+- **`entity_counts` теперь содержит `PERSON`** наряду с `FULLNAME` — два детектора накладываются на одно ФИО; pseudonym один (`transformations` не растёт), счётчики в аудите разные.
+- **Шум от `LOCATION`**: «РФ», «Ленина» маскируются отдельно от «Москва». Для демо допустимо; в бою — сузить `entities` или поднять `score_threshold`.
+- **Over-masking `FULLNAME` остался**: «Клиент Иванов Иван Иванович» маскируется целиком (regex). NER это не чинит — span объединяется в более широкий. Можно отключить `FULLNAME`, когда NER покажет достаточный recall.
+
+### Сквозной тест с NER
+
+`./scripts/verify_chain.sh` → `HTTP 200`, upstream получил только `<PRIVYX_...>` (FULLNAME/EMAIL/PHONE_RU/PASSPORT_RU/SNILS/API_KEY), в аудите `entity_counts` с `PERSON: 1`, `transformations: 6`, `restored: 6`.
 
 ## Журнал изменений
 
@@ -132,4 +197,5 @@ $ privyx -c privyx.yaml detect --transform "Клиент Иванов В.П., т
 - **09.12.2026 (ещё позже)** — провенанс: Privyx = `privyx` 0.3.4, MIT, `github.com/ohp1x/privyx` (Alpha). Прочитаны исходники `detectors/`. Все пробелы сценария A закрыты конфигом без форка: `FULLNAME`, `PHONE_RU`, `PASSPORT_RU`, `SNILS` + `enable: [PASSPORT]` + русский `context`. Сквозной тест: `entity_counts` 8 типов, `restored: 6`, upstream видит только плейсхолдеры.
 - **09.12.2026 (вечер)** — сценарий E прогнан: 10 маскирований `{EMAIL:4, FULLNAME:2, PHONE:2, PHONE_RU:3, URL_CREDENTIAL:1}`; границы: «Пётр Сидоров» (2 слова) не ловится, `app_user` в connection string не маскируется, суммы/схема БД не маскируются. Разобраны внутренности Privyx: `detectors/_base.py`+`_pattern.py`+`_catalog.py`, `vaults/{_memory,_sqlite,_redis}.py`, `streaming/sse.py`+`recognizer.py`, `app/_plugins.py` (плагины `plugins.paths`/`plugins.modules` → `setup(app)` → `app.registry(Detector).add(cls)`), `config/defaults.py` (профиль `opencode`), `proxy/_pipeline.py` (`path_mapping: origin|prefix`).
 - **09.12.2026 (ночь)** — найден и проверен **реальный бесплатный апстрим**: `text.pollinations.ai` (keyless, SSE). Подтверждены лимиты 16K/45с и «всплывающие» инструменты OpenCode; сквозной прогон через OpenCode с реальной моделью успешен (`restored: 3`). Доказано, что бесплатные модели самого OpenCode через прокси недоступны (429 при дословном воспроизведении запроса) — барьер на уровне отпечатка клиента.
-- **10.12.2026** — добавлен **свой детектор-плагин** `plugins/ru_initials.py` (ФИО с инициалами: `Иванов В.П.` / `Иванов ВП` / `Петрова-Водкина А. С.`), подключён через `plugins.paths` + `detectors.ru_initials: {}`. Проверено `privyx doctor` и `privyx detect --transform` (плейсхолдер `<PRIVYX_PERSON_…>`). Разобраны `detectors/_base.py`, `_regex.py` (свой `patterns` не получает встроенных проверок), `_presidio.py` (NER, не установлен), `_llm.py`; раздел «Свой детектор» добавлен в README, подробности — в п.6.
+- **10.12.2026** — добавлен **свой детектор-плагин** `plugins/ru_initials.py` (ФИО с инициалами: `Иванов В.П.` / `Иванов ВП` / `Петрова-Водкина А. С.`), подключён через `plugins.paths` + `detectors.ru_initials: {}`. Проверено `privyx doctor` и `privyx detect --transform` (плейсхолдер `<PRIVYX_PERSON_…>`). Разобраны `detectors/_base.py`, `_regex.py` (свой `patterns` не получает встроенных проверок), `_presidio.py` (NER, на тот момент не установлен), `_llm.py`; раздел «Свой детектор» добавлен в README, подробности — в п.6.
+- **10.12.2026 (ветка `ner-presidio`)** — включён **NER**: `presidio-analyzer 2.2.366` + `spacy 3.8.21` + модель `ru_core_news_md` (см. п.7). `sm` пропускает 2-словные ФИО, `md` ловит, `lg` (513 МБ) избыточен. 2-словное ФИО («Пётр Сидоров») и адреса теперь маскируются. Побочный эффект: старт прокси ~5 с → в `verify_chain.sh` `sleep 3` заменён на ожидание порта. Сквозной тест с NER: `restored: 6`, `PERSON` в `entity_counts`.

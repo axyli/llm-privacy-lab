@@ -52,7 +52,14 @@ else
   PRIVYX_PROVIDER__BASE_URL="$UPSTREAM" privyx -c privyx.yaml proxy > "$PROXY_LOG" 2>&1 &
   PROXY_PID=$!
   PROXY_OWNED=1
-  sleep 3
+  # Прокси поднимается не мгновенно: с NER (presidio + spaCy md) — до ~5 с.
+  for _ in $(seq 1 60); do
+    port_busy 8010 && break
+    sleep 0.5
+  done
+  if ! port_busy 8010; then
+    echo "FAIL: прокси не поднялся за 30 с (см. $PROXY_LOG)"; exit 1
+  fi
 fi
 
 # Отступ в логе эхо: чтобы показать только тело ЭТОГО запроса
