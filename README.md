@@ -20,7 +20,7 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 |---|---|---|
 | **A — Клиентская база (ПДн)** | `fixtures/scenario-a-clients.md` | Дефолтные детекторы Privyx (EMAIL, PHONE) и их пробелы: ФИО, русский телефон в формате с пробелами, паспорт, СНИЛС |
 | **C — Секреты в инфраструктуре** | `fixtures/scenario-c-secrets.md` | API_KEY-детектор, `privyx scan`, git-hook `privyx hook` |
-| **E — Разбор выборки из БД → SQL** | `fixtures/scenario-e-db-sql.md` | Маскирование в SQL/connection string и **границы** детекторов (2-словные ФИО, `app_user`, суммы, схема БД не маскируются) |
+| **E — Разбор выборки из БД → SQL** | `fixtures/scenario-e-db-sql.md` | Маскирование в SQL/connection string (`app_user` закрыт паттерном `URL_USER`, день 2) и **границы** детекторов (2-словные ФИО, суммы, схема БД не маскируются) |
 
 Отложено (следующие шаги): **B — Коммерческая тайна** (кастомные `terms` — сущности «КТ» в Privyx нет), **D — сквозной смешанный** сценарий (интеграционная проверка).
 
@@ -31,8 +31,10 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 ├── opencode.json           # провайдер privyx для этого репо (сниппет для встраивания)
 │                           #   + агент lite и выключенные инструменты (вписываются в лимит 16K)
 ├── privyx.yaml             # конфиг прокси; upstream задаётся через env, ключей нет
-├── plugins/                # плагины Privyx (свой детектор: ФИО с инициалами)
-│   └── ru_initials.py      #   подключаются через plugins.paths в privyx.yaml
+├── plugins/                # плагины Privyx (свои детекторы)
+│   ├── ru_initials.py      #   «Иванов В.П.» / «Иванов ВП» — фамилия + инициалы
+│   └── ru_snils.py         #   голый СНИЛС (11 цифр) с контрольной суммой
+│                           #   подключаются через plugins.paths в privyx.yaml
 ├── scripts/
 │   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, отвечает эхом (JSON и SSE)
 │   └── verify_chain.sh     # сквозной тест: маскирование → upstream → восстановление
@@ -147,7 +149,7 @@ detectors:
 Проверка:
 
 ```bash
-privyx -c privyx.yaml doctor            # ✓ plugins: 1 plugin(s) — detector: ru_initials
+privyx -c privyx.yaml doctor            # ✓ plugins: 2 plugin(s) — detector: ru_initials, ru_snils
 privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # кто нашёл span и замаскирован ли
 ```
 
