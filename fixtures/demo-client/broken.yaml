@@ -1,0 +1,20 @@
+# Профиль «без лаборатории» — только то, что Privyx даёт из коробки.
+# Нужен сценарию «сломали» в scripts/demo_boundary.py (--broken):
+# здесь НЕТ плагинов (ru_initials, ru_snils), НЕТ NER (presidio) и
+# НЕТ лабораторных паттернов (PASSWORD_RU, URL_USER, SNILS, PHONE_RU,
+# PASSPORT_RU) — то есть честно воспроизводится состояние «забыли
+# профиль КТ». Чекер в этом режиме ожидаемо красный.
+#
+# Детекторы не заданы → используется default: только встроенный regex.
+server:
+  host: 127.0.0.1
+  port: 8019          # рабочий порт задаёт чекер через PRIVYX_SERVER__PORT
+log:
+  level: warning
+  format: text
+provider:
+  type: openai
+  path_mapping:
+    mode: origin
+vault:
+  type: memory

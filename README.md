@@ -37,8 +37,13 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 │                           #   подключаются через plugins.paths в privyx.yaml
 ├── scripts/
 │   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, отвечает эхом (JSON и SSE)
-│   └── verify_chain.sh     # сквозной тест: маскирование → upstream → восстановление
+│   ├── verify_chain.sh     # сквозной тест: маскирование → upstream → восстановление
+│   ├── demo_boundary.py    # чекер границы: «утечек 0» (зелёный) / --broken (сломали, красный)
+│   └── bench_ner.py        # бенчмарк NER: без модели / ru_core_news_md
 ├── fixtures/               # СИНТЕТИЧЕСКИЕ данные (фейковые, помечены)
+│   └── demo-client/
+│       ├── manifest.json    # контрольные значения чекера (must_mask / must_pass)
+│       └── broken.yaml      # профиль «без лаборатории» для режима --broken
 └── docs/
     ├── findings.md         # находки: что маскируется, что нет, лимиты, ошибки
     └── manual-tests.md     # ручные сценарии: curl + ожидания + где смотреть
@@ -51,6 +56,24 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 ```bash
 ./scripts/verify_chain.sh
 ```
+
+### Демо-чекер границы (зелёный/красный)
+
+`scripts/demo_boundary.py` поднимает **свой** экземпляр прокси Privyx со своим
+capture-апстримом, гоняет через него фикстуры из `fixtures/demo-client/manifest.json`
+(синтетические) и проверяет: контрольные значения не дошли до апстрима
+(`must_mask`), слова-обвязка дошли (`must_pass`), ответ восстановился.
+
+```bash
+python3 scripts/demo_boundary.py            # профиль лаборатории → «утечек 0», exit 0
+python3 scripts/demo_boundary.py --broken   # «профиль забыли» → 9 утечек, exit 1
+```
+
+Режим `--broken` использует `fixtures/demo-client/broken.yaml` — Privyx из
+коробки (только встроенный regex, без плагинов/NER/лабораторных паттернов).
+Это сюжет «сломали/починили»: одна и та же команда с флагом честно показывает
+красное состояние, без подделки. Тела запросов, реально ушедшие в апстрим,
+сохраняются в `/tmp/opencode/demo-boundary/body-*.json`.
 
 ### Ручные сценарии (руками)
 
