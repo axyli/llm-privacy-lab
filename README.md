@@ -159,10 +159,10 @@ privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # к
 | `Иванов В.П.`, `Иванов В. П.`, `Иванов ВП` | ✅ плагин `ru_initials` (+ NER) |
 | `Петрова-Водкина А. С.`, `И. Иванов` | ✅ плагин / NER |
 | `Пётр Сидоров` (2 слова) | ✅ NER (regex не ловил) |
-| `Москва РФ`, `ООО «Ромашка»` | ✅ NER `LOCATION`/`ORG` (regex не ловит: форма неотличима от аббревиатуры) |
+| `Москва РФ`, `ООО «Ромашка»` | ❌ — `LOCATION`/`ORG` отключены (10.12): шум и триггер DLP; контрагенты → словарь КТ, адреса вернутся позже (findings п.9) |
 | строчные (`иванов иван иванович`), латиница (`Ivanov Ivan Ivanovich`) | ❌ не ловит ни один из трёх |
 
-**NER** — детектор `presidio` (spaCy) в Privyx: `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON, LOCATION, ORGANIZATION]}`. Доустановка `presidio-analyzer` + модели, сравнение `sm`/`md`/`lg` и побочные эффекты (старт прокси ~5 с) — в `docs/findings.md`, п.7–8. NER дополняет regex: структурное (телефон, паспорт, СНИЛС, ключи) по-прежнему регулярки, а имена/адреса/организации — модель.
+**NER** — детектор `presidio` (spaCy) в Privyx: `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON]}` (только ФИО: `LOCATION`/`ORG` отключены 10.12 — шум и DLP-отказы, см. findings п.9). Доустановка `presidio-analyzer` + модели, сравнение `sm`/`md`/`lg` и побочные эффекты (старт прокси ~5 с) — в `docs/findings.md`, п.7–8. NER дополняет regex: структурное (телефон, паспорт, СНИЛС, ключи) по-прежнему регулярки, а имена — модель.
 
 
 ## Правила
