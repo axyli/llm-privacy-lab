@@ -31,6 +31,8 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 ├── opencode.json           # провайдер privyx для этого репо (сниппет для встраивания)
 │                           #   + агент lite и выключенные инструменты (вписываются в лимит 16K)
 ├── privyx.yaml             # конфиг прокси; upstream задаётся через env, ключей нет
+├── plugins/                # плагины Privyx (свой детектор: ФИО с инициалами)
+│   └── ru_initials.py      #   подключаются через plugins.paths в privyx.yaml
 ├── scripts/
 │   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, отвечает эхом (JSON и SSE)
 │   └── verify_chain.sh     # сквозной тест: маскирование → upstream → восстановление
@@ -98,6 +100,59 @@ opencode run --agent lite -m privyx/openai \
 3. После теста — удалить блок из целевого проекта.
 
 Ничего в глобальный `~/.config/opencode/opencode.json` не добавляется.
+
+## Свой детектор (плагины Privyx)
+
+Регулярки в `detectors.regex.patterns` закрывают только форму. Если нужно логика — контрольная сумма, словарь, нестандартная запись — Privyx грузит **плагины** (без форка, официальная точка расширения). Документация: [A detector plugin](https://ohp1x.github.io/privyx/tutorials/detector-plugin/).
+
+Минимальный детектор (`plugins/ru_initials.py`):
+
+```python
+from privyx.core import Context, Detection
+from privyx.detectors import Detector
+
+class RuInitialsDetector(Detector):
+    name = "ru_initials"        # ключ под detectors:
+
+    def detect_sync(self, text: str, context: Context) -> Detection:
+        detection = Detection()
+        # detection.add(start, end, "PERSON", text[start:end])
+        return detection
+
+def setup(app):                 # обязательная точка входа
+    app.add(RuInitialsDetector)
+```
+
+Подключение в `privyx.yaml` (после правки — `privyx config trust`):
+
+```yaml
+plugins:
+  paths: [./plugins]    # директория рядом с конфигом
+
+detectors:
+  ru_initials: {}       # имя записи = name класса; детекторов может быть несколько
+  regex: { ... }
+```
+
+Проверка:
+
+```bash
+privyx -c privyx.yaml doctor            # ✓ plugins: 1 plugin(s) — detector: ru_initials
+privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # кто нашёл span и замаскирован ли
+```
+
+**Границы regex для ФИО** (почему нужен плагин):
+
+| Форма | Ловится? |
+|---|---|
+| `Иванов Иван Иванович` | ✅ `FULLNAME` (но «Клиент Иван Иванович» — over-masking) |
+| `Иванов В.П.`, `Иванов В. П.`, `Иванов ВП` | ✅ плагин `ru_initials` |
+| `Петрова-Водкина А. С.` | ✅ плагин `ru_initials` |
+| `Пётр Сидоров` (2 слова), `Иванов В.` | ❌ |
+| `Москва РФ`, `ООО Ромашка` | ❌ (специально — регулярка не отличает фамилию от аббревиатуры) |
+
+Ещё один вариант — **NER**: Privyx умеет детектор `presidio` (spaCy). Для русского — `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_sm, entities: [PERSON, LOCATION, ORGANIZATION]}`, но модель и `presidio-analyzer` надо доустановить отдельно (`privyx[presidio]`) — **проверено не было**. NER дополняет regex, а не заменяет его: инициалы (`Иванов В.П.`) он тоже не всегда берёт.
+
 
 ## Правила
 
