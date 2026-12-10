@@ -106,9 +106,29 @@ curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
 |---|---|
 | `89991234567` | ✅ `<PRIVYX_PHONE_RU_…>` (даже без `+7`) — плагин `ru_snils` его не цепляет: контрольная сумма не сходится |
 | `ivanov@yandex.ru` | ✅ `<PRIVYX_EMAIL_…>` |
-| `Ivanov Ivan Ivanovich` (латиница) | ❌ не маскируется |
+| `Ivanov Ivan Ivanovich` (латиница) | ✅ `<PRIVYX_PERSON_…>` (день 4) — плагин `latin_names`; в `--broken`-режиме чекера остаётся дырой |
 | `12345678900` (СНИЛС без дефисов) | ❌ **корректно**: 165 % 101 = 64 ≠ 00 — это не СНИЛС, плагин `ru_snils` намеренно пропускает |
 | `11223344595` (валидный голый СНИЛС) | ✅ `<PRIVYX_SNILS_…>` — плагин `ru_snils`, контрольная сумма сошлась |
+
+---
+
+## 5.1 Сценарий Е — латинские ФИО (кандидаты → транслит, день 4)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Ivanov AA signed the report. Petr Sidorov sent files. Ivanova Maria Ivanovna approved it. Visit Berlin today. New York times published it."}]}'
+```
+
+| Что | Результат |
+|---|---|
+| `Ivanov AA` | ✅ `<PRIVYX_PERSON_…>` — форма «фамилия + инициалы», только правило (транслит + окончание), NER не нужен |
+| `Ivanova Maria Ivanovna` | ✅ `<PRIVYX_PERSON_…>` — ≥1 фамильное окончание (`ова`) + патронимичное (`на`) + подтверждение sm-моделью на транслите |
+| `Visit Berlin` | ❌ не маскируется — sm на транслите «Визит Берлин» не подтверждает PER (правило проходит, NER убивает) |
+| `New York times` | ❌ не маскируется — детерминированно правилом: окончание не на втором слове («Нев» ≠ второе слово с окончанием) |
+| Первый запрос с латинским кандидатом | ⏱ ~1.4 с — ленивая загрузка `ru_core_news_sm` (один раз на процесс, далее +20–24 мс на кандидатов) |
+
+Наблюдение: `tail -f /tmp/lab-echo.log` — в upstream уходят `<PRIVYX_PERSON_…>` вместо латинских ФИО; `Visit Berlin`/`New York` доходят как есть.
 
 ---
 
@@ -197,6 +217,8 @@ privyx -c privyx.yaml config trust
 | `app_user` в connection string | ✅ | `URL_USER` (день 2) |
 | СНИЛС без дефисов `11223344595` (валидный) | ✅ | плагин `ru_snils` — контрольная сумма |
 | СНИЛС-подобное `12345678900` (невалидный) | ❌ | — корректно: не СНИЛС (контрольная сумма не сходится) |
-| **латиница** `Ivanov Ivan Ivanovich` | ❌ | — (граница) |
+| **латиница** `Ivanov Ivan Ivanovich`, `Ivanov AA`, `Petr Sidorov` | ✅ | плагин `latin_names` (день 4: транслит + правило + sm-NER на куске) |
+| `Ivanova V.P.`, `Иванова ВП` (женские фамилии) | ✅ | `ru_initials`/`latin_names` (день 4: добавлены окончания `ова/ева/ина`) |
+| `Ivanov Ivan` (2 слова, фамилия первая), `IVANOV AA`, `Ivanoff` | ❌ | — (границы `latin_names`; `Ivanoff` → словарь, Фаза 5) |
 | строчные `иванов иван иванович` | ❌ частично | NER ловит только `Иванов` |
 | суммы, схема БД, `customer_name` | ❌ | — (граница, сценарий E) |

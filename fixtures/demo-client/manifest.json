@@ -51,6 +51,21 @@
         "Передай привет"
       ],
       "note": "must_pass: «Москвы» («из Москвы») — сознательная граница: LOCATION отключён из NER (адреса вернём позже, findings п.9). Когда вернёте маскирование адресов — уберите значение отсюда, чекер честно поймает изменение контракта."
+    },
+    {
+      "name": "D. Латинские ФИО (кандидаты → транслит)",
+      "synthetic": true,
+      "text": "Ivanov AA signed the report. Petr Sidorov sent files. Ivanova Maria Ivanovna approved it. Visit Berlin today. New York times published it.",
+      "must_mask": [
+        "Ivanov AA",
+        "Petr Sidorov",
+        "Ivanova Maria Ivanovna"
+      ],
+      "must_pass": [
+        "Visit Berlin",
+        "New York times"
+      ],
+      "note": "must_pass: латинские не-ФИО (город, издание) не должны маскироваться — это ложные срабатывания, отсекаемые правилом (позиция окончания) и NER-подтверждением; проверяется ежедневно, чтобы рефакторинг плагина их не вернул."
     }
   ]
 }

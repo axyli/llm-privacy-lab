@@ -33,7 +33,8 @@ OpenCode → Privyx (маскирование ПДн/секретов) → upstr
 ├── privyx.yaml             # конфиг прокси; upstream задаётся через env, ключей нет
 ├── plugins/                # плагины Privyx (свои детекторы)
 │   ├── ru_initials.py      #   «Иванов В.П.» / «Иванов ВП» — фамилия + инициалы
-│   └── ru_snils.py         #   голый СНИЛС (11 цифр) с контрольной суммой
+│   ├── ru_snils.py         #   голый СНИЛС (11 цифр) с контрольной суммой
+│   ├── latin_names.py      #   латинские ФИО: кандидаты → транслит → правило + sm-NER
 │                           #   подключаются через plugins.paths в privyx.yaml
 ├── scripts/
 │   ├── echo_server.py      # локальный эхо-upstream: печатает тело запроса, отвечает эхом (JSON и SSE)
@@ -172,7 +173,7 @@ detectors:
 Проверка:
 
 ```bash
-privyx -c privyx.yaml doctor            # ✓ plugins: 2 plugin(s) — detector: ru_initials, ru_snils
+privyx -c privyx.yaml doctor            # ✓ plugins: 3 plugin(s) — detector: latin_names, ru_initials, ru_snils
 privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # кто нашёл span и замаскирован ли
 ```
 
@@ -184,8 +185,10 @@ privyx -c privyx.yaml detect --explain "Клиент Иванов В.П."   # к
 | `Иванов В.П.`, `Иванов В. П.`, `Иванов ВП` | ✅ плагин `ru_initials` (+ NER) |
 | `Петрова-Водкина А. С.`, `И. Иванов` | ✅ плагин / NER |
 | `Пётр Сидоров` (2 слова) | ✅ NER (regex не ловил) |
+| `Ivanov AA`, `Petr Sidorov`, `Ivanova Maria Ivanovna` (латиница) | ✅ плагин `latin_names` (день 4): кандидаты → транслит → правило + sm-NER **только на куске** (первый запрос +1.4 с — ленивая загрузка модели, далее +20–24 мс; RSS +~210 МБ) |
+| `Иванова ВП`, `Ivanova V.P.` (женские фамилии) | ✅ (день 4: в окончания добавлены `ова/ева/ина`) |
 | `Москва РФ`, `ООО «Ромашка»` | ❌ — `LOCATION`/`ORG` отключены (10.12): шум и триггер DLP; контрагенты → словарь КТ, адреса вернутся позже (findings п.9) |
-| строчные (`иванов иван иванович`), латиница (`Ivanov Ivan Ivanovich`) | ❌ не ловит ни один из трёх |
+| строчные (`иванов иван иванович`), `Ivanov Ivan`, `Ivanoff` | ❌ — план: словарь вариантов + edit distance (Фаза 5); границы — findings п.9 |
 
 **NER** — детектор `presidio` (spaCy) в Privyx: `detectors.presidio: {type: presidio, language: ru, model: ru_core_news_md, entities: [PERSON]}` (только ФИО: `LOCATION`/`ORG` отключены 10.12 — шум и DLP-отказы, см. findings п.9). Доустановка `presidio-analyzer` + модели, сравнение `sm`/`md`/`lg` и побочные эффекты (старт прокси ~5 с) — в `docs/findings.md`, п.7–8. NER дополняет regex: структурное (телефон, паспорт, СНИЛС, ключи) по-прежнему регулярки, а имена — модель.
 
