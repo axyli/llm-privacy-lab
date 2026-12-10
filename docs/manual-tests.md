@@ -1,0 +1,198 @@
+# Ручные тестовые сценарии
+
+Проверка стенда руками: что уходит в upstream, что возвращается клиенту, что пишется в аудит.
+Дата прогонов: **10.12.2026**, ветка `ner-presidio`, Privyx 0.3.4.
+
+Стенд (прокси и эхо уже запущены — если нет, см. раздел 8):
+
+| Процесс | Порт |
+|---|---|
+| `scripts/echo_server.py` (эхо-upstream) | `127.0.0.1:8099` |
+| `privyx proxy` (детекторы `regex+ru_initials+presidio`) | `127.0.0.1:8010` |
+
+Ключей и боевых upstream здесь нет: `curl` ходит на локальный прокси, прокси — на локальный эхо-сервер.
+
+---
+
+## 0. Окна наблюдения (открыть в трёх терминалах)
+
+```bash
+# терминал 1 — что реально ушло в upstream (там должны быть <PRIVYX_...>)
+tail -f /tmp/lab-echo.log
+
+# терминал 2 — аудит Privyx
+tail -f ~/.privyx/audit.log | grep -E 'session\.(transform|restore)|proxy\.response'
+
+# терминал 3 — сам прокси (ошибки, старт, роуты)
+tail -f /tmp/lab-proxy.log
+```
+
+Разовый срез аудита вместо `tail`:
+
+```bash
+grep '"event": "session.transform"' ~/.privyx/audit.log | tail -1 | python3 -m json.tool
+grep '"event": "proxy.response"'    ~/.privyx/audit.log | tail -1 | python3 -m json.tool
+```
+
+---
+
+## 1. Сценарий A — ПДн (все типы сразу)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Клиент Иванов Иван Иванович, email ivan.petrov@acme-corp.ru, тел +7 999 123-45-67, паспорт 4512 123456, СНИЛС 123-456-789 00, ключ sk-live-AbCdEf123456. Повтори все данные."}]}'
+```
+
+| Куда смотреть | Ожидание |
+|---|---|
+| `/tmp/lab-echo.log` | `Клиент <PRIVYX_PERSON_…>, email <PRIVYX_EMAIL_…>, тел <PRIVYX_PHONE_RU_…>, паспорт <PRIVYX_PASSPORT_RU_…>, СНИЛС <PRIVYX_SNILS_…>, ключ <PRIVYX_API_KEY_…>` |
+| ответ клиенту | восстановленный текст как был |
+| аудит | `transformations: 6`, `restored: 6` |
+
+## 2. Сценарий Б — формы ФИО и адреса (проверка NER)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Пётр Сидоров из Санкт-Петербурга, подписант Иванов В.П., также И. Иванов. Москва РФ, улица Ленина 5."}]}'
+```
+
+| Что | Результат |
+|---|---|
+| `Пётр Сидоров` (2 слова) | ✅ `<PRIVYX_PERSON_…>` — NER, regex бы пропустил |
+| `Иванов В.П.` | ✅ `<PRIVYX_PERSON_…>` — плагин `ru_initials` + NER |
+| `И. Иванов` (инициалы впереди) | ✅ `<PRIVYX_PERSON_…>` — только NER |
+| `Санкт-Петербурга`, `Москва`, `улица Ленина` | ✅ `<PRIVYX_LOCATION_…>` |
+| `5` (номер дома) | ❌ не маскируется — так и задумано |
+
+## 3. Сценарий В — секреты (сценарий C, часть)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Логин к БД: postgres://app_user:hunter2@db.example.com:5432/prod, токен Bearer sk-live-AbCdEf123456, пароль admin123. Повтори."}]}'
+```
+
+| Что | Результат |
+|---|---|
+| `hunter2` в connection string | ✅ `<PRIVYX_URL_CREDENTIAL_…>` |
+| `Bearer sk-live-…` | ✅ `<PRIVYX_API_KEY_…>` |
+| `app_user` | ❌ **не маскируется** — известная граница (см. findings, сценарий E) |
+| `пароль admin123` | ❌ **не маскируется** — дыра: русское «пароль» без `=` ловится нечем |
+| `Логин к БД` | ⚠️ NER выдал `PERSON` + `ORG` — ложные срабатывания, вреда нет |
+
+## 4. Сценарий Г — негативный (over-masking)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Перепиши предложение про погоду в Санкт-Петербурге."}]}'
+```
+
+Ожидание: `Санкт-Петербурга` → `<PRIVYX_LOCATION_…>`. Это **over-masking**: NER не понимает контекст, город в «погоде» он маскирует всё равно. Для приватности это безопасная сторона ошибки, для юзабилити — шум.
+
+## 5. Сценарий Д — нарочитые пропуски (границы детекторов)
+
+```bash
+curl -s -X POST http://127.0.0.1:8010/v1/chat/completions \
+  -H 'Content-Type: application/json' -H 'Authorization: Bearer test-key-lab' \
+  -d '{"model":"m","messages":[{"role":"user","content":"Ivanov Ivan Ivanovich, тел 89991234567, ivanov@yandex.ru, СНИЛС 12345678900."}]}'
+```
+
+| Что | Результат |
+|---|---|
+| `89991234567` | ✅ `<PRIVYX_PHONE_RU_…>` (даже без `+7`) |
+| `ivanov@yandex.ru` | ✅ `<PRIVYX_EMAIL_…>` |
+| `Ivanov Ivan Ivanovich` (латиница) | ❌ не маскируется |
+| `12345678900` (СНИЛС без дефисов) | ❌ не маскируется — паттерн требует `XXX-XXX-XXX XX` |
+
+---
+
+## 6. Ручной разбор текста — без отправки вообще
+
+Самый быстрый способ «пощупать» детекторы: текст никуда не уходит, прокси не нужен.
+
+```bash
+cd /home/tigrenka/workspace/llm-privacy-lab
+
+# кто нашёл span и замаскирован ли
+privyx -c privyx.yaml detect --explain "Пётр Сидоров, Иванов В.П., тел +7 999 123-45-67"
+
+# текст с плейсхолдерами — ровно то, что ушло бы в upstream
+privyx -c privyx.yaml detect --transform "Клиент Иванов Иван Иванович, email a@b.ru"
+
+# пусто = детектор не сработал (так видно границы)
+privyx -c privyx.yaml detect "Ivanov Ivan Ivanovich, СНИЛС 12345678900"
+
+# здоровье стенда: плагины, детекторы, роуты
+privyx -c privyx.yaml doctor
+```
+
+`--explain` выводит для каждого span: координаты, тип, текст, **кто именно нашёл** (`regex: pattern PHONE_RU`, `ru_initials: PERSON`, `presidio: LOCATION`) и итог `masked` / `not masked`.
+
+---
+
+## 7. Полная цепочка через OpenCode (агент, а не curl)
+
+```bash
+cd /home/tigrenka/workspace/llm-privacy-lab
+# прокси и эхо уже запущены — просто дёргаем агента
+opencode run --agent lite -m privyx/lab-echo \
+  "Клиент Иванов Иван Иванович, email ivan.petrov@acme-corp.ru, тел +79991234567. Повтори данные."
+
+# что реально ушло в upstream
+grep -o '<PRIVYX_[A-Z]*_[A-F0-9]*>' /tmp/lab-echo.log | sort -u
+```
+
+Агент `lite` и выключенные инструменты нужны для боевого апстрима (лимит 16K), на эхо можно и обычного.
+
+---
+
+## 8. Управление стендом
+
+```bash
+# статус
+ss -tlnp | grep -E ':(8010|8099)'
+
+# остановить всё (скобки — чтобы команда не убила саму себя)
+pkill -f 'echo_serve[r]'
+pkill -f 'privyx -c privyx.yaml prox[y]'
+
+# поднять заново (прокси стартует ~5 с из-за spaCy)
+cd /home/tigrenka/workspace/llm-privacy-lab
+setsid nohup python3 scripts/echo_server.py > /tmp/lab-echo.log 2>&1 < /dev/null &
+setsid nohup env PRIVYX_PROVIDER__BASE_URL=http://127.0.0.1:8099 \
+  privyx -c privyx.yaml proxy > /tmp/lab-proxy.log 2>&1 < /dev/null &
+
+# после правки privyx.yaml — обязательно, иначе конфиг молча игнорируется:
+privyx -c privyx.yaml config trust
+
+# сквозной тест одной командой (поднимает инфру сам и останавливает её)
+./scripts/verify_chain.sh
+```
+
+---
+
+## Сводка: что маскируется, а что нет (проверено 10.12.2026)
+
+| Форма | Маскируется | Кем |
+|---|---|---|
+| `Иванов Иван Иванович` | ✅ | NER `PERSON` |
+| `Пётр Сидоров` (2 слова) | ✅ | NER `PERSON` |
+| `Иванов В.П.`, `Иванов ВП`, `Кузнецов А.А.` | ✅ | плагин `ru_initials` + NER |
+| `И. Иванов` (инициалы впереди) | ✅ | NER |
+| `+7 999 123-45-67`, `89991234567` | ✅ | `PHONE_RU` |
+| `ivan.petrov@acme-corp.ru` | ✅ | `EMAIL` |
+| `4512 123456` (паспорт) | ✅ | `PASSPORT_RU` + `PASSPORT` |
+| `123-456-789 00` (СНИЛС) | ✅ | `SNILS` |
+| `hunter2` в `postgres://user:pass@host` | ✅ | `URL_CREDENTIAL` |
+| `Bearer sk-live-…` | ✅ | `API_KEY` |
+| `Москва`, `Санкт-Петербург`, `улица Ленина` | ✅ (и шум: `РФ`) | NER `LOCATION` |
+| `ООО «Ромашка»` | ✅ | NER `ORG` |
+| **`пароль admin123`** | ❌ | — (дыра) |
+| **`app_user` в connection string** | ❌ | — (граница) |
+| **СНИЛС без дефисов** `12345678900` | ❌ | — (граница паттерна) |
+| **латиница** `Ivanov Ivan Ivanovich` | ❌ | — (граница) |
+| строчные `иванов иван иванович` | ❌ частично | NER ловит только `Иванов` |
+| суммы, схема БД, `customer_name` | ❌ | — (граница, сценарий E) |
